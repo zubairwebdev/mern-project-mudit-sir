@@ -4,21 +4,24 @@ import axios from "axios";
 const ChatModal = ({ onClose }) => {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
 
   const handleSend = async () => {
-    if (input.trim() !== "") {
+    const prompt = input.trim();
+    if (prompt !== "" && !sending) {
       setMessages((prevMessages) => [
         ...prevMessages,
-        { text: input, sender: "user" },
+        { text: prompt, sender: "user" },
       ]);
 
       setInput("");
+      setSending(true);
 
       try {
         const response = await axios.post(
           `${import.meta.env.VITE_BASE_URL}/gemini`,
           {
-            prompt: input,
+            prompt,
           }
         );
         setMessages((prevMessages) => [
@@ -30,16 +33,19 @@ const ChatModal = ({ onClose }) => {
         setMessages((prevMessages) => [
           ...prevMessages,
           {
-            text: "Sorry, something went wrong. Please try again.",
+            text: error.response?.data?.error || "Chat support is unavailable. Check that the backend and Gemini API key are configured.",
             sender: "ai",
           },
         ]);
+      } finally {
+        setSending(false);
       }
     }
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
       handleSend();
     }
   };
@@ -81,9 +87,10 @@ const ChatModal = ({ onClose }) => {
         />
         <button
           onClick={handleSend}
+          disabled={sending || !input.trim()}
           className="bg-blue-600 text-white px-6 py-2 rounded-r-2xl hover:bg-blue-700 transition duration-200"
         >
-          Send
+          {sending ? "..." : "Send"}
         </button>
       </div>
     </div>

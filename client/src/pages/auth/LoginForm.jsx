@@ -46,7 +46,7 @@ const LoginForm = () => {
         navigate("/");
       } catch (error) {
         console.error("Login failed:", error);
-        setErrors({ api: "Login failed. Please check your credentials." });
+        setErrors({ api: error.response?.data?.message || "Could not reach the server. Start the backend and try again." });
       }
     } else {
       setErrors(formErrors);

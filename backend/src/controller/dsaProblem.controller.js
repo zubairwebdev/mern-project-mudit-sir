@@ -1,14 +1,6 @@
 import DsaProblem from "../models/dsaproblem.models.js";
-import redisClient from "../config/redis.js";
 import slugify from "slugify";
-
-import { exec } from "child_process";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { runCode } from "../utils/codeRunner.js";
 
 // Create a new DSA problem
 export const createProblem = async (req, res) => {
@@ -99,14 +91,6 @@ export const getOneProblemBySlug = async (req, res) => {
       return res.status(404).json({ message: "Problem not found" });
     }
 
-    // Cache the problem
-    await redisClient.set(
-      `problem:slug:${slug}`,
-      JSON.stringify(problem),
-      "EX",
-      3600
-    );
-
     res.status(200).json(problem);
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -116,13 +100,7 @@ export const getOneProblemBySlug = async (req, res) => {
 // Get all DSA problems
 export const getAllProblems = async (req, res) => {
   try {
-    const cachedProblems = await redisClient.get("problems");
-    if (cachedProblems) {
-      return res.status(200).json(JSON.parse(cachedProblems));
-    }
-
     const problems = await DsaProblem.find();
-    await redisClient.set("problems", JSON.stringify(problems), "EX", 3600);
     res.status(200).json(problems);
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -145,8 +123,6 @@ export const updateProblem = async (req, res) => {
       return res.status(404).json({ message: "Problem not found" });
     }
 
-    await redisClient.del(`problem:${id}`);
-    await redisClient.del("problems");
     res.status(200).json(updatedProblem);
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -162,8 +138,6 @@ export const deleteProblem = async (req, res) => {
       return res.status(404).json({ message: "Problem not found" });
     }
 
-    await redisClient.del(`problem:${id}`);
-    await redisClient.del("problems");
     res.status(200).json({ message: "Problem deleted successfully" });
   } catch (error) {
     res.status(400).json({ message: error.message });
@@ -175,12 +149,6 @@ export const getProblemInputBySlug = async (req, res) => {
   const { slug } = req.params;
 
   try {
-    // Check Redis cache first
-    const cachedInput = await redisClient.get(`problem:input:${slug}`);
-    if (cachedInput) {
-      return res.status(200).json({ input: JSON.parse(cachedInput) });
-    }
-
     // Fetch problem from database
     const problem = await DsaProblem.findOne({ slug });
     if (!problem) {
@@ -192,14 +160,6 @@ export const getProblemInputBySlug = async (req, res) => {
       return res.status(400).json({ message: "No input data available" });
     }
 
-    // Store input in cache for quick access
-    await redisClient.set(
-      `problem:input:${slug}`,
-      JSON.stringify(problem.input),
-      "EX",
-      3600 // Cache for 1 hour
-    );
-
     res.status(200).json({ input: problem.input });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -208,21 +168,7 @@ export const getProblemInputBySlug = async (req, res) => {
 
 export const getAllTopicTagsController = async (req, res) => {
   try {
-    const redisKey = "allTopicTags";
-    // Check if data exists in Redis cache
-    const cachedTags = await redisClient.get(redisKey);
-    if (cachedTags) {
-      return res.status(200).json({
-        success: true,
-        message: "All topic tags retrieved from cache successfully",
-        allTags: JSON.parse(cachedTags),
-      });
-    }
-
-    // Fetch from database if not in cache
     const allTags = await DsaProblem.distinct("topicTags");
-    // Cache the result with an expiration time of 3600 seconds (1 hour)
-    await redisClient.set(redisKey, JSON.stringify(allTags), "EX", 3600);
 
     res.status(200).json({
       success: true,
@@ -240,18 +186,7 @@ export const getAllTopicTagsController = async (req, res) => {
 
 export const getCompanyList = async (req, res) => {
   try {
-    const redisKey = "companyList";
-    const cachedCompanies = await redisClient.get(redisKey);
-    if (cachedCompanies) {
-      return res.status(200).json({
-        success: true,
-        message: "Company list retrieved from cache successfully",
-        companyList: JSON.parse(cachedCompanies),
-      });
-    }
-
     const companyList = await DsaProblem.distinct("companyTags");
-    await redisClient.set(redisKey, JSON.stringify(companyList), "EX", 3600);
 
     res.status(200).json({
       success: true,
@@ -269,18 +204,7 @@ export const getCompanyList = async (req, res) => {
 
 export const getDefficultyTags = async (req, res) => {
   try {
-    const redisKey = "difficultyTags";
-    const cachedDifficulty = await redisClient.get(redisKey);
-    if (cachedDifficulty) {
-      return res.status(200).json({
-        success: true,
-        message: "Difficulty tags retrieved from cache successfully",
-        difficulty: JSON.parse(cachedDifficulty),
-      });
-    }
-
     const difficulty = await DsaProblem.distinct("difficulty");
-    await redisClient.set(redisKey, JSON.stringify(difficulty), "EX", 3600);
 
     res.status(200).json({
       success: true,
@@ -324,26 +248,12 @@ export const getFilteredProblems = async (req, res) => {
 export const relatedProblems = async (req, res) => {
   try {
     const { pid, cid } = req.params;
-    const cacheKey = `relatedProblems:${pid}:${cid}`;
-
-    // Attempt to retrieve cached data
-    const cachedData = await redisClient.get(cacheKey);
-    if (cachedData) {
-      return res.status(200).send({
-        success: true,
-        relatedProblem: JSON.parse(cachedData),
-      });
-    }
     const relatedProblem = await DsaProblem.find({
       category: cid,
       _id: { $ne: pid },
     })
       .limit(3)
       .populate("category");
-    await redisClient.set(cacheKey, JSON.stringify(relatedProblem), {
-      EX: 60, // time in seconds
-    });
-
     res.status(200).send({
       success: true,
       relatedProblem,
@@ -390,78 +300,6 @@ function extractRelevantNumbers(output, expectedNumbersLength) {
 // Code Execution Functions
 // ----------------------
 
-function runUserCode(language, code, inputData) {
-  return new Promise((resolve, reject) => {
-    let fileName, compileCmd, runCmd;
-    const workDir = path.join(__dirname, "temp");
-
-    if (!fs.existsSync(workDir)) {
-      fs.mkdirSync(workDir);
-    }
-
-    if (language === "java") {
-      const classNameMatch = code.match(/public\s+class\s+(\w+)/);
-      if (classNameMatch && classNameMatch[1]) {
-        const className = classNameMatch[1];
-        fileName = `${className}.java`;
-        fs.writeFileSync(path.join(workDir, fileName), code);
-        compileCmd = `javac ${fileName}`;
-        runCmd = `java ${className}`;
-      } else {
-        return reject(
-          new Error("Could not determine public class name in Java code.")
-        );
-      }
-    } else if (language === "python") {
-      fileName = "solution.py";
-      fs.writeFileSync(path.join(workDir, fileName), code);
-      runCmd = `python3 ${fileName}`;
-    } else if (language === "c++") {
-      fileName = "solution.cpp";
-      fs.writeFileSync(path.join(workDir, fileName), code);
-      compileCmd = `g++ ${fileName} -o solution`;
-      runCmd = `./solution`;
-    } else if (language === "javascript") {
-      fileName = "solution.js";
-      fs.writeFileSync(path.join(workDir, fileName), code);
-      runCmd = `node ${fileName}`;
-    } else {
-      return reject(new Error("Unsupported language"));
-    }
-
-    const executeCommand = (cmd, input) => {
-      return new Promise((res, rej) => {
-        const process = exec(
-          cmd,
-          { cwd: workDir, timeout: 2000 },
-          (error, stdout, stderr) => {
-            if (error) {
-              return rej(error);
-            }
-            res(stdout);
-          }
-        );
-        if (input) {
-          process.stdin.write(input);
-          process.stdin.end();
-        }
-      });
-    };
-
-    (async () => {
-      try {
-        if (compileCmd) {
-          await executeCommand(compileCmd, "");
-        }
-        const output = await executeCommand(runCmd, inputData);
-        resolve(output);
-      } catch (error) {
-        reject(error);
-      }
-    })();
-  });
-}
-
 export const submitSolution = async (req, res) => {
   try {
     const { language, code, slug } = req.body;
@@ -494,7 +332,7 @@ export const submitSolution = async (req, res) => {
         : testCase.output;
       const startTime = Date.now();
       try {
-        const output = await runUserCode(language.toLowerCase(), code, input);
+        const output = await runCode(language, code, input);
         const executionTime = Date.now() - startTime;
         const passed =
           normalizeOutput(output.trim()) ===

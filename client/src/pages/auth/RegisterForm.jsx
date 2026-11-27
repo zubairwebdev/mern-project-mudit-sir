@@ -41,7 +41,7 @@ const RegisterForm = () => {
         navigate("/login");
       } catch (error) {
         console.error("Registration failed:", error);
-        setErrors({ api: "Registration failed. Please try again." });
+        setErrors({ api: error.response?.data?.message || "Could not reach the server. Start the backend and try again." });
       }
     } else {
       setErrors(formErrors);

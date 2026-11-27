@@ -1,10 +1,14 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useParams } from "react-router-dom";
 import LeftSidebar from "./LeftSidebar";
 import RightCodeEditor from "./RightCodeEditor";
 import Footer from "../../Footer";
 
 const Executor = () => {
-  const [selectedLanguage, setSelectedLanguage] = useState("Java");
+  const { language = "Java" } = useParams();
+  const [selectedLanguage, setSelectedLanguage] = useState(language);
+
+  useEffect(() => setSelectedLanguage(language), [language]);
 
   return (
     <div className="flex flex-col min-h-screen">

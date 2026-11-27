@@ -1,4 +1,3 @@
-import redisClient from "../config/redis.js";
 import UserModel from "../models/user.models.js";
 import JWT from "jsonwebtoken";
 
@@ -17,14 +16,6 @@ export const authenticateUser = async (req, res, next) => {
 
     if (!user) {
       return res.status(401).json({ message: "Unauthorized" });
-    }
-
-    // Check if token is valid in Redis
-    const cachedToken = await redisClient.get(`session:${decoded.id}`);
-    if (!cachedToken || cachedToken !== token) {
-      return res
-        .status(401)
-        .json({ success: false, message: "Invalid session" });
     }
 
     req.user = user;

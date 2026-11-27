@@ -1,6 +1,5 @@
 import categoryModels from "../models/category.models.js";
 import slugify from "slugify";
-import redisClient from "../config/redis.js";
 import DsaProblems from "../models/dsaproblem.models.js";
 
 export const createCategoryController = async (req, res) => {
@@ -37,21 +36,7 @@ export const createCategoryController = async (req, res) => {
 
 export const getAllCategoryController = async (req, res) => {
   try {
-    const cacheKey = "allCategories";
-
-    // Check if data is in Redis cache
-    const cachedData = await redisClient.get(cacheKey);
-    if (cachedData) {
-      return res.status(200).send({
-        success: true,
-        message: "Categories retrieved from cache",
-        categories: JSON.parse(cachedData),
-      });
-    }
-
-    // Fetch from database if not in cache
     const categories = await categoryModels.find({});
-    await redisClient.setEx(cacheKey, 3600, JSON.stringify(categories)); // Cache for 1 hour
 
     res.status(200).send({
       success: true,
@@ -68,23 +53,10 @@ export const getAllCategoryController = async (req, res) => {
   }
 };
 
-// Get category by slug with Redis caching
+// Get category by slug
 export const getCategoryBySlugController = async (req, res) => {
   try {
-    const { slug } = req.params.slug;
-    const cacheKey = `category:${slug}`;
-
-    // Check if data is in Redis cache
-    const cachedData = await redisClient.get(cacheKey);
-    if (cachedData) {
-      return res.status(200).send({
-        success: true,
-        message: "Category retrieved from cache",
-        category: JSON.parse(cachedData),
-      });
-    }
-
-    // Fetch from database if not in cache
+    const { slug } = req.params;
     const category = await categoryModels.findOne({ slug });
 
     if (!category) {
@@ -93,8 +65,6 @@ export const getCategoryBySlugController = async (req, res) => {
         message: "Category not found",
       });
     }
-
-    await redisClient.setEx(cacheKey, 3600, JSON.stringify(category)); // Cache for 1 hour
 
     res.status(200).send({
       success: true,
@@ -125,9 +95,6 @@ export const deleteCategoryController = async (req, res) => {
       });
     }
 
-    // Invalidate the cache
-    await redisClient.del("allCategories");
-
     res.status(200).send({
       success: true,
       message: "Category deleted successfully",
@@ -145,18 +112,6 @@ export const deleteCategoryController = async (req, res) => {
 export const getDsaProblemsByCategoryController = async (req, res) => {
   try {
     const { slug } = req.params;
-    const cacheKey = `dsaProblems:${slug}`;
-
-    // Check if data is in Redis cache
-    const cachedData = await redisClient.get(cacheKey);
-    if (cachedData) {
-      return res.status(200).send({
-        success: true,
-        message: "DSA problems retrieved from cache",
-        problems: JSON.parse(cachedData),
-      });
-    }
-
     // Find category by slug
     const category = await categoryModels.findOne({ slug });
     if (!category) {
@@ -168,9 +123,6 @@ export const getDsaProblemsByCategoryController = async (req, res) => {
 
     // Find all problems related to the category
     const problems = await DsaProblems.find({ category: category._id });
-
-    // Cache the result for 1 hour
-    await redisClient.setEx(cacheKey, 3600, JSON.stringify(problems));
 
     res.status(200).send({
       success: true,

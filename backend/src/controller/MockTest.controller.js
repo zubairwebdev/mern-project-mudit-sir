@@ -1,6 +1,5 @@
 import MockTestModel from "../models/MockTest.models.js";
 import slugify from "slugify";
-import redisClient from "../config/redis.js";
 import UserModel from "../models/user.models.js";
 
 export const createTestController = async (req, res) => {
@@ -67,13 +66,6 @@ export const createTestController = async (req, res) => {
 export const getTestBySlug = async (req, res) => {
   try {
     const { slug } = req.params;
-    const cacheKey = `test:${slug}`;
-
-    const cachedTest = await redisClient.get(cacheKey);
-    if (cachedTest) {
-      return res.json({ success: true, test: JSON.parse(cachedTest) });
-    }
-
     const test = await MockTestModel.findOne({ slug });
     if (!test) {
       return res
@@ -81,7 +73,6 @@ export const getTestBySlug = async (req, res) => {
         .json({ success: false, message: "Mock Test not found." });
     }
 
-    await redisClient.set(cacheKey, JSON.stringify(test), "EX", 3600);
     return res.json({ success: true, test });
   } catch (error) {
     console.error("Error fetching test by slug:", error);
@@ -91,13 +82,7 @@ export const getTestBySlug = async (req, res) => {
 
 export const getAllTests = async (req, res) => {
   try {
-    const cachedTests = await redisClient.get("all_tests");
-    if (cachedTests) {
-      return res.json({ success: true, tests: JSON.parse(cachedTests) });
-    }
-
     const tests = await MockTestModel.find({});
-    await redisClient.set("all_tests", JSON.stringify(tests), "EX", 3600);
     return res.json({ success: true, tests });
   } catch (error) {
     console.error("Error fetching all tests:", error);
@@ -108,22 +93,7 @@ export const getAllTests = async (req, res) => {
 export const searchTests = async (req, res) => {
   try {
     const { query } = req.query;
-    // Redis cache key ke liye, query ko use kar rahe hain
-    const cacheKey = `search:${query}`;
-
-    // Check karein agar cache mein data available hai
-    const cachedData = await redisClient.get(cacheKey);
-    if (cachedData) {
-      console.log("Cache hit for query:", query);
-      return res.json({ success: true, tests: JSON.parse(cachedData) });
-    }
-
-    // Agar cache miss ho, to database se data fetch karein
     const tests = await MockTestModel.find({ title: new RegExp(query, "i") });
-
-    // Cache mein result store karein, expiry time 60 seconds (aap isse adjust kar sakte hain)
-    await redisClient.setEx(cacheKey, 60, JSON.stringify(tests));
-    console.log("Cache miss for query:", query, "- caching result");
 
     return res.json({ success: true, tests });
   } catch (error) {
@@ -141,9 +111,6 @@ export const deleteTest = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Mock Test not found." });
     }
-
-    await redisClient.del("all_tests");
-    await redisClient.del(`test:${deletedTest.slug}`);
 
     return res.json({
       success: true,
@@ -185,9 +152,6 @@ export const updateTest = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Mock Test not found." });
     }
-
-    await redisClient.del("all_tests");
-    await redisClient.del(`test:${updatedTest.slug}`);
 
     return res.json({
       success: true,

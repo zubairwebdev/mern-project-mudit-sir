@@ -1,19 +1,28 @@
 import JWT from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import User from "../models/user.models.js";
-import redisClient from "../config/redis.js";
 
 export const userRegister = async (req, res) => {
-  // User login
   try {
-    const { name, email, password } = req.body;
+    if (User.db.readyState !== 1) {
+      return res.status(503).json({
+        success: false,
+        message: "Database is unavailable. Check MONGODB_URI and your MongoDB network access, then restart the backend.",
+      });
+    }
 
-    // Validate email and password
+    const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+
     if (!name || !email || !password) {
       return res.status(400).json({
         success: false,
-        message: "Email and password are required",
+        message: "Name, email, and password are required",
       });
+    }
+    if (!/^\S+@\S+\.\S+$/.test(email)) {
+      return res.status(400).json({ success: false, message: "Please enter a valid email address" });
     }
 
     // Validate password length
@@ -46,25 +55,34 @@ export const userRegister = async (req, res) => {
     res.status(201).json({
       success: true,
       message: "User registered successfully",
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        password: user.password,
-      },
+      user: { id: user._id, name: user.name, email: user.email },
     });
   } catch (error) {
+    console.error("Registration error:", error.message);
     res.status(500).json({
       success: false,
-      message: "Error in registration",
-      error: error.message,
+      message: "Registration failed. Please try again.",
     });
   }
 };
 
 export const userLogin = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    if (User.db.readyState !== 1) {
+      return res.status(503).json({
+        success: false,
+        message: "Database is unavailable. Check MONGODB_URI and your MongoDB network access, then restart the backend.",
+      });
+    }
+
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!email || !password) {
+      return res.status(400).json({ success: false, message: "Email and password are required" });
+    }
+    if (!process.env.JWT_SECRET) {
+      return res.status(503).json({ success: false, message: "Login is not configured on the server" });
+    }
 
     // Check if user exists
     const user = await User.findOne({ email });
@@ -89,12 +107,12 @@ export const userLogin = async (req, res) => {
       expiresIn: "1d",
     });
 
-    // Store session in Redis
-    await redisClient.set(`session:${user._id}`, token, {
-      EX: 86400, // Set expiration to match token expiry (1 day)
+    res.cookie("token", token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 24 * 60 * 60 * 1000,
     });
-
-    res.cookie("token", token);
     res.status(200).json({
       success: true,
       message: "Login successful",
@@ -102,15 +120,14 @@ export const userLogin = async (req, res) => {
       user: {
         id: user._id,
         email: user.email,
-        password: user.password,
         role: user.role,
       },
     });
   } catch (error) {
+    console.error("Login error:", error.message);
     res.status(500).json({
       success: false,
-      message: "Error in login",
-      error: error.message,
+      message: "Login failed. Please try again.",
     });
   }
 };
